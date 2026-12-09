@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AI chat bot</title>
+<meta name="claude:search" content="An AI chatbot where you type a message and Claude replies. A simple chat window with message bubbles, a text box, and Send, Stop and New chat buttons.">
+<style>
+:root{--bg:#eef4f3;--panel:#fff;--ink:#12302e;--accent:#0b6e69;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1b1a;--panel:#182b29;--ink:#e3f1ef;--accent:#5fd0c5;--on:#06201e;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0e1b1a;--panel:#182b29;--ink:#e3f1ef;--accent:#5fd0c5;--on:#06201e;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{max-width:720px;height:100%;margin:auto;display:flex;flex-direction:column;padding:12px;gap:10px}
+header{display:flex;justify-content:space-between;align-items:center}
+h1{font-size:1.2rem;margin:0}
+#log{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px}
+.m{max-width:85%;padding:10px 14px;border-radius:16px;white-space:pre-wrap;overflow-wrap:anywhere}
+.bot{background:var(--panel);align-self:flex-start;border-bottom-left-radius:4px}
+.me{background:var(--accent);color:var(--on);align-self:flex-end;border-bottom-right-radius:4px}
+.row{display:flex;gap:8px}
+textarea{flex:1;resize:none;font:inherit;color:inherit;background:var(--panel);border:1px solid var(--accent);border-radius:12px;padding:10px}
+button{font:inherit;border:0;border-radius:12px;padding:8px 16px;background:var(--accent);color:var(--on);cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+</style>
+</head>
+<body>
+<main>
+<header><h1>AI chat bot</h1><button id="new">New chat</button></header>
+<div id="log" aria-live="polite"></div>
+<div class="row">
+<textarea id="in" rows="2" aria-label="Your message" placeholder="Type your message"></textarea>
+<button id="send" disabled>Send</button>
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const log=$("log"),box=$("in"),btn=$("send");
+const rules="You are a friendly, helpful chat bot. Answer clearly in plain text, without Markdown, in the user's language.";
+let history=[],sample=null,ctl=null;
+
+function add(cls,text){
+  const d=document.createElement("div");
+  d.className="m "+cls;d.textContent=text;
+  log.appendChild(d);log.scrollTop=log.scrollHeight;
+  return d;
+}
+function reset(){
+  if(ctl)ctl.abort();
+  history=[];log.textContent="";
+  add("bot","Hello! How can I help you today?");
+}
+async function send(){
+  const text=box.value.trim();
+  if(!text||!sample||ctl)return;
+  box.value="";add("me",text);
+  const out=add("bot","Thinking…");
+  const mine=ctl=new AbortController();
+  btn.textContent="Stop";
+  const turns=[...history.slice(-20),{role:"user",content:text}];
+  const input=turns.map((t,i)=>i===0?{role:t.role,content:rules+"\n\n"+t.content}:t);
+  try{
+    const r=await sample(input,{cache:false,signal:mine.signal,onText:({text})=>{out.textContent=text;log.scrollTop=log.scrollHeight}});
+    out.textContent=r.text;
+    history.push({role:"user",content:text},{role:"assistant",content:r.text});
+  }catch(e){
+    out.textContent=mine.signal.aborted?"Stopped.":e.code==="rate_limited"?"Too many messages. Wait a moment, then send again.":e.code==="not_granted"?"AI access was not allowed, so I can’t reply.":"The reply failed. Send your message again.";
+    if(!box.value)box.value=text;
+  }
+  if(ctl===mine){ctl=null;btn.textContent="Send"}
+}
+btn.onclick=()=>ctl?ctl.abort():send();
+$("new").onclick=reset;
+box.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}};
+reset();
+(async()=>{
+  sample=window.claude?await window.claude.use("sample"):null;
+  if(sample)btn.disabled=false;
+  else add("bot","AI replies aren’t available in this view. Open the published page while signed in to Claude.");
+})();
+</script>
+</body>
+</html>
